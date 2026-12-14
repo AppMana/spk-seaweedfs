@@ -1,6 +1,6 @@
 PKG_NAME = seaweedfs
-PKG_VERS = 4.51-appmana.lab.2
-PKG_COMMIT = 1e38202609dc8fb39a77f1f72519ac7393efa79d
+PKG_VERS = 4.51-appmana.9
+PKG_COMMIT = 5262474617fe0f0814f0ec87ae85af019b668337
 PKG_EXT = tar.gz
 PKG_DIST_NAME = $(PKG_COMMIT).$(PKG_EXT)
 PKG_DIST_SITE = https://github.com/AppMana/forks-seaweedfs/archive
