@@ -1,16 +1,16 @@
 PKG_NAME = seaweedfs
-PKG_VERS = 4.51-appmana.9
-PKG_COMMIT = 5262474617fe0f0814f0ec87ae85af019b668337
+PKG_VERS = 4.57-appmana.1
+PKG_COMMIT = f3355a5cda1af992f3bca57772fdae64b2f03b33
 PKG_EXT = tar.gz
 PKG_DIST_NAME = $(PKG_COMMIT).$(PKG_EXT)
 PKG_DIST_SITE = https://github.com/AppMana/forks-seaweedfs/archive
 PKG_DIST_FILE = $(PKG_NAME)-$(PKG_VERS).$(PKG_EXT)
 PKG_DIR = forks-seaweedfs-$(PKG_COMMIT)
 
-GO_FUSE_COMMIT = ee4fb2f73956e336d851e77993fcb3702e38e62c
+GO_FUSE_COMMIT = 7114a9ea6aeb9e6360aa05333f531be36bf36248
 GO_FUSE_DIST_FILE = forks-go-fuse-$(GO_FUSE_COMMIT).tar.gz
 GO_FUSE_DIST_SITE = https://github.com/AppMana/forks-go-fuse/archive/$(GO_FUSE_COMMIT).tar.gz
-GO_FUSE_SHA256 = 33058cd078e48752f8e95cbd8d0d55afe3b909d865c4f8c071260d6736fb110b
+GO_FUSE_SHA256 = 85f3787522302fe048f81b949ceb98f288eb2835f38446c8969279ee14aa6f5b
 
 BUILD_DEPENDS = native/go
 
@@ -51,7 +51,7 @@ seaweedfs_extract_go_fuse: extract_target
 .PHONY: seaweedfs_compile
 seaweedfs_compile:
 	@$(MSG) "- Build weed binary (5BytesOffset, 8000GB per volume)"
-	@cd $(GO_SRC_DIR) && env $(ENV) go build \
+	@cd $(GO_SRC_DIR) && env $(ENV) GOTOOLCHAIN=auto go build \
 		-tags 5BytesOffset \
 		-ldflags "-s -w -X github.com/seaweedfs/seaweedfs/weed/util/version.COMMIT=$(PKG_COMMIT)" \
 		-buildvcs=false \

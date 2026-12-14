@@ -5,9 +5,9 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 CROSS_MAKEFILE="$ROOT/cross/seaweedfs/Makefile"
 DIGESTS="$ROOT/cross/seaweedfs/digests"
 
-expected_version=4.51-appmana.9
-expected_commit=5262474617fe0f0814f0ec87ae85af019b668337
-expected_go_fuse_commit=ee4fb2f73956e336d851e77993fcb3702e38e62c
+expected_version=4.57-appmana.1
+expected_commit=f3355a5cda1af992f3bca57772fdae64b2f03b33
+expected_go_fuse_commit=7114a9ea6aeb9e6360aa05333f531be36bf36248
 
 value() {
   sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$CROSS_MAKEFILE"
