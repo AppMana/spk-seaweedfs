@@ -66,12 +66,21 @@ echo DSM_VOLUME_SERVERS_CONFIGURED
 		// 1800 MiB, then restore memoryLimit: auto and restart to return to the auto limit.
 		dsmRoot(t, ctx, lab, `set -eu
 pkg=/var/packages/seaweedfs
-sed -i '/^volume:/a\  memoryLimit: 1800' "$pkg/var/volume.yaml"
+if grep -q '"volume": *{' "$pkg/var/volume.yaml"; then
+  sed -i 's/"volume": *{/"volume": {"memoryLimit": "1800", /' "$pkg/var/volume.yaml"
+else
+  sed -i '/^volume:/a\  memoryLimit: 1800' "$pkg/var/volume.yaml"
+fi
+test "$("$pkg/target/bin/synology-volume-bootstrap" --config "$pkg/var/volume.yaml" --print-memory-limit-mb)" = 1800
 /usr/syno/bin/synopkg restart seaweedfs
 want=$(( 1800 * 1048576 ))
 test "$(systemctl show pkg-seaweedfs-volume.service -p MemoryLimit)" = "MemoryLimit=$want"
 test "$(cat /sys/fs/cgroup/memory/seaweedfs.slice/pkg-seaweedfs-volume.service/memory.limit_in_bytes)" = "$want"
-sed -i 's/^  memoryLimit: 1800$/  memoryLimit: auto/' "$pkg/var/volume.yaml"
+if grep -q '"memoryLimit": *"1800"' "$pkg/var/volume.yaml"; then
+  sed -i 's/"memoryLimit": *"1800"/"memoryLimit": "auto"/' "$pkg/var/volume.yaml"
+else
+  sed -i 's/^  memoryLimit: 1800$/  memoryLimit: auto/' "$pkg/var/volume.yaml"
+fi
 /usr/syno/bin/synopkg restart seaweedfs
 `+dsmPackageLimit+`test "$(systemctl show pkg-seaweedfs-volume.service -p MemoryLimit)" = "MemoryLimit=$limit"
 test "$(cat /sys/fs/cgroup/memory/seaweedfs.slice/pkg-seaweedfs-volume.service/memory.limit_in_bytes)" = "$limit"
