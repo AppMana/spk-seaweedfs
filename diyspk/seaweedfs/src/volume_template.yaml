@@ -40,6 +40,10 @@ volume:
   diskType: @DISK_TYPE@
   index: ""
   extraFlags: []
+  # Package cgroup memory limit: "auto" (installed RAM less DSM's 2 GiB / 25%
+  # reserve, re-evaluated automatically at every boot/start; default when
+  # volume.servers is used) or a fixed amount such as 16384, "16384M", or "16G".
+  # memoryLimit: auto
   # Number of weed volume processes (all in this rack). Replication
   # policies with a same-rack copy count (e.g. "011") require >=2
   # processes for this NAS's rack to be eligible for volume growth at

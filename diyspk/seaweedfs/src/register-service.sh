@@ -64,6 +64,62 @@ else
   limit=0
 fi
 dropin="$units/$unit.d"
+sync_helper="$units/pkg-seaweedfs-memory-sync.sh"
+if [ -f "$config" ]; then
+  cat <<'EOF' > "$sync_helper.tmp"
+#!/bin/sh
+# Re-synchronizes pkg-seaweedfs-volume.service's cgroup MemoryLimit from
+# volume.yaml and current /proc/meminfo on every boot and service start, so
+# RAM upgrades and volume.memoryLimit edits take effect automatically.
+set -eu
+PATH=/usr/syno/bin:/usr/syno/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+pkg=${SEAWEEDFS_PKG_DIR:-/var/packages/seaweedfs}
+units=${SEAWEEDFS_UNIT_DIR:-/usr/local/lib/systemd/system}
+unit=pkg-seaweedfs-volume.service
+config="$pkg/var/volume.yaml"
+bootstrap="$pkg/target/bin/synology-volume-bootstrap"
+[ -f "$config" ] && [ -x "$bootstrap" ] || exit 0
+if [ -n "${SEAWEEDFS_TEST_AS_CALLER:-}" ]; then
+  limit=$("$bootstrap" --config "$config" --print-memory-limit-mb)
+else
+  limit=$(su -s /bin/sh sc-seaweedfs -c '"$0" --config "$1" --print-memory-limit-mb' "$bootstrap" "$config")
+fi
+case "$limit" in
+  ''|*[!0-9]*) echo "invalid memory limit from bootstrap: $limit" >&2; exit 1 ;;
+esac
+meminfo=${SEAWEEDFS_MEMINFO:-/proc/meminfo}
+host=$(( $(awk '$1 == "MemTotal:" {print $2}' "$meminfo") / 1024 ))
+dropin="$units/$unit.d"
+if [ "$limit" -gt 0 ]; then
+  if [ "$limit" -lt 256 ] || [ "$limit" -gt "$host" ]; then
+    echo "memory limit ${limit}M out of bounds for ${host}M installed RAM" >&2
+    exit 1
+  fi
+  bytes=$(( limit * 1048576 ))
+  want=$(printf '[Service]\nMemoryLimit=%sM' "$limit")
+  mkdir -p "$dropin"
+  if [ ! -f "$dropin/memory.conf" ] || [ "$(cat "$dropin/memory.conf")" != "$want" ]; then
+    printf '%s\n' "$want" > "$dropin/memory.conf.tmp"
+    mv "$dropin/memory.conf.tmp" "$dropin/memory.conf"
+  fi
+else
+  bytes=5368709120
+  rm -f "$dropin/memory.conf"
+fi
+systemctl_bin=${SEAWEEDFS_SYSTEMCTL:-systemctl}
+"$systemctl_bin" set-property --runtime "$unit" "MemoryLimit=$bytes"
+cg="${SEAWEEDFS_CGROUP_LIMIT:-/sys/fs/cgroup/memory/seaweedfs.slice/$unit/memory.limit_in_bytes}"
+if [ -w "$cg" ]; then
+  printf '%s\n' "$bytes" > "$cg"
+fi
+EOF
+  chmod 755 "$sync_helper.tmp"
+  mv "$sync_helper.tmp" "$sync_helper"
+  install -d -m 755 "$dropin"
+  printf '[Service]\nPermissionsStartOnly=true\nExecStartPre=%s\n' "$sync_helper" > "$dropin/10-memory-sync.conf.tmp"
+  mv "$dropin/10-memory-sync.conf.tmp" "$dropin/10-memory-sync.conf"
+fi
 if [ "$limit" -gt 0 ]; then
   install -d -m 755 "$dropin"
   printf '[Service]\nMemoryLimit=%sM\n' "$limit" > "$dropin/memory.conf.tmp"

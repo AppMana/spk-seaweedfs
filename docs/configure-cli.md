@@ -55,6 +55,10 @@ volume:
   # Verbatim flags appended to `weed volume`. Use sparingly; the
   # bootstrap does not validate them.
   extraFlags: []
+  # Package cgroup memory limit: "auto" (default with volume.servers; installed
+  # RAM less DSM's 2 GiB / 25% reserve, synchronized automatically on every
+  # boot and package start) or a fixed amount such as 16384, "16384M", or "16G".
+  # memoryLimit: auto
   # Several servers sharing dir: server i serves port+i and grpcPort+i
   # from <dir>/v<i>, max applies per server.
   instances: 1

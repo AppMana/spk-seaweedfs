@@ -1,6 +1,6 @@
 SPK_NAME = seaweedfs
 SPK_VERS = 4.57
-SPK_REV = 1
+SPK_REV = 2
 SPK_ICON = src/seaweedfs.png
 
 DEPENDS = cross/seaweedfs
@@ -13,7 +13,7 @@ DISPLAY_NAME = SeaweedFS Volume
 DESCRIPTION = SeaweedFS volume server that joins an existing seaweedfs-operator-managed cluster. Reads cluster topology from the Kubernetes API via a service-account token, then runs the upstream weed volume daemon advertised on the LAN.
 HOMEPAGE = https://github.com/seaweedfs/seaweedfs
 LICENSE = Apache-2.0
-CHANGELOG = "SeaweedFS 4.57: upstream 4.57 with AppMana reliability and chunk-cache fixes; a volume whose .dat ends in complete needles a crash left unindexed is re-indexed at load instead of loading read-only. Automatic servers hold their indexes by the volumes they hold and share the rest equally as explicit upload/download admission, so a nearly empty disk taking new volumes is not starved. Memory follows the installed RAM: the package limit is the installed memory less DSM's share (auto in the wizard). Data stays out of DSM shared folders: the install wizard no longer creates a shared folder, a fresh install runs its server from /volumeN/@seaweedfs on the lowest-numbered volume, and new servers default to /volumeN/@seaweedfs. Volume servers: one per DSM volume, chosen in the install/upgrade wizard, each with its own ports and memory budget."
+CHANGELOG = "SeaweedFS 4.57-2: configurable package memory limit (volume.memoryLimit: auto or explicit MiB/GiB, auto enabled by default) with automatic cgroup MemoryLimit synchronization on every service start and boot, so RAM upgrades and memoryLimit edits take effect without re-running register-service.sh."
 
 WIZARDS_DIR = src/wizard
 

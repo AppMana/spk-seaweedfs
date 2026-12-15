@@ -60,6 +60,24 @@ done
 echo DSM_VOLUME_SERVERS_CONFIGURED
 `)
 		assertDSMVolumeServers(t, ctx, lab, cluster)
+		// Verify dynamic start-time cgroup resize WITHOUT re-running register-service.sh:
+		// set an explicit volume.memoryLimit (1800 MiB on the 4 GiB DSM VM), restart via
+		// synopkg, assert both systemd MemoryLimit and cgroup memory.limit_in_bytes match
+		// 1800 MiB, then restore memoryLimit: auto and restart to return to the auto limit.
+		dsmRoot(t, ctx, lab, `set -eu
+pkg=/var/packages/seaweedfs
+sed -i '/^volume:/a\  memoryLimit: 1800' "$pkg/var/volume.yaml"
+/usr/syno/bin/synopkg restart seaweedfs
+want=$(( 1800 * 1048576 ))
+test "$(systemctl show pkg-seaweedfs-volume.service -p MemoryLimit)" = "MemoryLimit=$want"
+test "$(cat /sys/fs/cgroup/memory/seaweedfs.slice/pkg-seaweedfs-volume.service/memory.limit_in_bytes)" = "$want"
+sed -i 's/^  memoryLimit: 1800$/  memoryLimit: auto/' "$pkg/var/volume.yaml"
+/usr/syno/bin/synopkg restart seaweedfs
+`+dsmPackageLimit+`test "$(systemctl show pkg-seaweedfs-volume.service -p MemoryLimit)" = "MemoryLimit=$limit"
+test "$(cat /sys/fs/cgroup/memory/seaweedfs.slice/pkg-seaweedfs-volume.service/memory.limit_in_bytes)" = "$limit"
+echo DSM_DYNAMIC_MEMORY_RESIZE_PASS
+`)
+		assertDSMVolumeServers(t, ctx, lab, cluster)
 	}
 }
 

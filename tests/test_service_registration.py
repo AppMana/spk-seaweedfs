@@ -127,3 +127,78 @@ sync() { echo sync >> "$TRACE"; return "$SYNC_STATUS"; }
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertEqual(commands[-1], 'sync')
         self.assertNotIn('DSM_SERVICE_REGISTERED:', result.stdout)
+
+    def test_start_pre_sync_resizes_cgroup_and_dropin_on_ram_or_config_change(self):
+        """Boot/start ExecStartPre sync updates MemoryLimit without re-running register-service.sh."""
+        result, _, dropin, _ = self.run_with_servers(['/volume1/seaweed', '/volume2/seaweed'], 5867, existing=['/volume1/seaweed', '/volume2/seaweed'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(dropin, '[Service]\nMemoryLimit=5867M\n')
+
+        script = Path(__file__).resolve().parents[1] / 'diyspk/seaweedfs/src/register-service.sh'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pkg, units, fs = root / 'pkg', root / 'units', root / 'fs'
+            (pkg / 'target/bin').mkdir(parents=True)
+            (pkg / 'var').mkdir()
+            (pkg / 'var/volume.yaml').write_text('volume: {memoryLimit: auto}\n')
+            units.mkdir()
+            (fs / 'volume1/seaweed').mkdir(parents=True)
+            bootstrap = pkg / 'target/bin/synology-volume-bootstrap'
+            bootstrap.write_text('#!/bin/sh\n'
+                                 'case "$3" in\n'
+                                 '--print-servers) printf "/volume1/seaweed\\t8080\\t18080\\t9325\\t5867\\n" ;;\n'
+                                 '--print-memory-limit-mb) echo "$CURRENT_LIMIT" ;;\n'
+                                 'esac\n')
+            bootstrap.chmod(0o755)
+            trace = root / 'commands'
+            meminfo = root / 'meminfo'
+            meminfo.write_text('MemTotal: 33554432 kB\n')
+            cgroup = root / 'memory.limit_in_bytes'
+            cgroup.write_text('6151995392\n')
+            bin_dir = root / 'bin'
+            bin_dir.mkdir()
+            fake_systemctl = bin_dir / 'systemctl'
+            fake_systemctl.write_text('#!/bin/sh\n'
+                                      'printf "systemctl %s\\n" "$*" >> "$TRACE"\n'
+                                      'if [ "$1" = show ]; then echo "Requires=pkg-seaweedfs-volume.service"; fi\n')
+            fake_systemctl.chmod(0o755)
+            stubs = (
+                'id() { echo 0; }\n'
+                'test() { return 0; }\n'
+                'cmp() { return 0; }\n'
+                'grep() { for last; do :; done; case "$last" in /*) return 0 ;; esac; cat >/dev/null; }\n'
+                'install() { for last; do :; done; mkdir -p "$last"; }\n'
+                'systemctl() {\n'
+                '    printf "systemctl %s\\n" "$*" >> "$TRACE"\n'
+                '    if [ "$1" = show ]; then echo "Requires=pkg-seaweedfs-volume.service"; fi\n'
+                '}\n'
+                'sync() { :; }\n'
+                '. "$SCRIPT"\n'
+            )
+            reg = subprocess.run(['sh', '-ec', stubs], env={
+                **os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+                'TRACE': str(trace), 'SCRIPT': str(script),
+                'SEAWEEDFS_PKG_DIR': str(pkg), 'SEAWEEDFS_UNIT_DIR': str(units),
+                'SEAWEEDFS_FS_ROOT': str(fs), 'CURRENT_LIMIT': '5867'},
+                text=True, capture_output=True)
+            self.assertEqual(reg.returncode, 0, reg.stderr)
+            sync_dropin = (units / 'pkg-seaweedfs-volume.service.d/10-memory-sync.conf').read_text()
+            self.assertIn('PermissionsStartOnly=true', sync_dropin)
+            helper = units / 'pkg-seaweedfs-memory-sync.sh'
+            self.assertTrue(helper.exists())
+
+            # Simulate reboot after installing 32 GiB RAM (auto limit -> 24576 MiB):
+            trace.write_text('')
+            sync_run = subprocess.run([str(helper)], env={
+                **os.environ, 'TRACE': str(trace),
+                'SEAWEEDFS_SYSTEMCTL': str(fake_systemctl),
+                'SEAWEEDFS_PKG_DIR': str(pkg),
+                'SEAWEEDFS_UNIT_DIR': str(units), 'SEAWEEDFS_MEMINFO': str(meminfo),
+                'SEAWEEDFS_CGROUP_LIMIT': str(cgroup), 'SEAWEEDFS_TEST_AS_CALLER': '1',
+                'CURRENT_LIMIT': '24576'}, text=True, capture_output=True)
+            self.assertEqual(sync_run.returncode, 0, sync_run.stderr)
+            self.assertEqual((units / 'pkg-seaweedfs-volume.service.d/memory.conf').read_text(),
+                             '[Service]\nMemoryLimit=24576M\n')
+            self.assertEqual(cgroup.read_text().strip(), str(24576 * 1048576))
+            self.assertIn(f'systemctl set-property --runtime pkg-seaweedfs-volume.service MemoryLimit={24576 * 1048576}',
+                          trace.read_text().splitlines())

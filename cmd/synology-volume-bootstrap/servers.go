@@ -161,11 +161,48 @@ func hostMemoryMB() (int, error) {
 	return 0, fmt.Errorf("%s has no MemTotal", meminfoPath)
 }
 
-// packageMemoryLimitMB is the package cgroup limit volume.servers runs in,
-// the installed memory less DSM's share, or 0 to keep the unit's own limit.
-// Explicit budgets that cannot fit in it are refused.
+// parseMemoryLimitMB parses volume.memoryLimit: "" ("unset"), "auto" ("auto"),
+// or a positive amount in MiB (bare integer or M/MiB/G/GiB suffix, >= 256 MiB).
+func parseMemoryLimitMB(raw string) (string, int, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "unset", 0, nil
+	}
+	if strings.EqualFold(s, "auto") {
+		return "auto", 0, nil
+	}
+	lower := strings.ToLower(s)
+	mult := 1
+	switch {
+	case strings.HasSuffix(lower, "gib"):
+		mult = 1024
+		s = strings.TrimSpace(s[:len(s)-3])
+	case strings.HasSuffix(lower, "g"):
+		mult = 1024
+		s = strings.TrimSpace(s[:len(s)-1])
+	case strings.HasSuffix(lower, "mib"):
+		s = strings.TrimSpace(s[:len(s)-3])
+	case strings.HasSuffix(lower, "m"):
+		s = strings.TrimSpace(s[:len(s)-1])
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 || n*mult < minServerMemoryMB {
+		return "", 0, fmt.Errorf("volume.memoryLimit must be \"auto\" or at least %d MiB, got %q", minServerMemoryMB, raw)
+	}
+	return "fixed", n * mult, nil
+}
+
+// packageMemoryLimitMB is the package cgroup limit, sized automatically from
+// installed memory less DSM's share ("auto" or default with volume.servers),
+// fixed to volume.memoryLimit when configured in MiB/GiB, or 0 to keep the
+// unit's static 5G limit on legacy single-server configs without memoryLimit.
+// Budgets that cannot fit in the limit or exceed installed memory are refused.
 func packageMemoryLimitMB(c *config) (int, error) {
-	if len(c.Volume.Servers) == 0 {
+	mode, fixedMB, err := parseMemoryLimitMB(c.Volume.MemoryLimit)
+	if err != nil {
+		return 0, err
+	}
+	if mode == "unset" && len(c.Volume.Servers) == 0 {
 		return 0, nil
 	}
 	host, err := hostMemoryMB()
@@ -173,6 +210,20 @@ func packageMemoryLimitMB(c *config) (int, error) {
 		return 0, err
 	}
 	limit := host - max(hostReserveMinMB, host/hostReserveDivisor)
+	if mode == "fixed" {
+		if fixedMB > host {
+			return 0, fmt.Errorf("volume.memoryLimit of %d MiB exceeds %d MiB installed", fixedMB, host)
+		}
+		limit = fixedMB
+	}
+	if len(c.Volume.Servers) == 0 {
+		instances := max(1, c.Volume.Instances)
+		if need := instances*minServerMemoryMB + pageCacheMB(limit); need > limit {
+			return 0, fmt.Errorf("memory budgets of %d MiB plus %d MiB page cache exceed the package's %d MiB limit (%d MiB installed)",
+				instances*minServerMemoryMB, pageCacheMB(limit), limit, host)
+		}
+		return limit, nil
+	}
 	explicit, auto := 0, 0
 	for _, s := range c.Volume.Servers {
 		if s.MemoryMB == 0 {
@@ -225,11 +276,20 @@ type serverMemory struct {
 func serverBudgetsMB(c *config) ([]serverMemory, error) {
 	if len(c.Volume.Servers) == 0 {
 		if c.Volume.Instances > 1 {
+			pool := legacySharedMemoryMB
+			if limit, err := packageMemoryLimitMB(c); err != nil {
+				return nil, err
+			} else if limit > 0 {
+				pool = limit - pageCacheMB(limit)
+			}
 			budgets := make([]serverMemory, c.Volume.Instances)
 			for i := range budgets {
-				budgets[i] = serverMemory{GoMB: legacySharedMemoryMB / c.Volume.Instances}
+				budgets[i] = serverMemory{GoMB: pool / c.Volume.Instances}
 			}
 			return budgets, nil
+		}
+		if _, err := packageMemoryLimitMB(c); err != nil {
+			return nil, err
 		}
 		return nil, nil
 	}

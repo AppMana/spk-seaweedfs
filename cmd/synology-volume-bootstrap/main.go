@@ -96,6 +96,11 @@ type config struct {
 		// MetricsPort, when set, is passed as -metricsPort; with
 		// volume.servers it is the first server's default, +i after.
 		MetricsPort int `yaml:"metricsPort"`
+		// MemoryLimit sets the package cgroup memory limit ("auto" or an
+		// explicit MiB/GiB amount such as 16384, "16384M", or "16G").
+		// "auto" sizes from installed MemTotal less DSM's reserve (2 GiB,
+		// or 25% on machines >= 8 GiB).
+		MemoryLimit string `yaml:"memoryLimit,omitempty"`
 		// Servers runs one `weed volume` per entry, each from its own
 		// directory with its own ports and memory budget (servers.go).
 		// Mutually exclusive with dir and instances.
@@ -390,6 +395,9 @@ func validateLayout(c *config) error {
 	}
 	if c.Volume.Max == 0 {
 		c.Volume.Max = 1000
+	}
+	if _, _, err := parseMemoryLimitMB(c.Volume.MemoryLimit); err != nil {
+		return err
 	}
 	if len(c.Volume.Servers) > 0 {
 		if err := validateServers(c); err != nil {

@@ -221,3 +221,65 @@ func TestSetServers_AutoClearsAnExplicitBudget(t *testing.T) {
 		t.Fatalf("an automatic server must not write memoryMB:\n%s", raw)
 	}
 }
+
+func TestMemory_ConfigurablePackageMemoryLimitAndAuto(t *testing.T) {
+	withHostMemory(t, 32768)
+
+	// Single-server layout with memoryLimit: auto sizes from installed RAM (32768 - 8192 = 24576).
+	single := &config{}
+	single.Volume.Dir = "/volume1/@seaweedfs"
+	single.Volume.MemoryLimit = "auto"
+	if err := validateLayout(single); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := packageMemoryLimitMB(single); err != nil || got != 24576 {
+		t.Fatalf("single auto: got %d, err %v, want 24576", got, err)
+	}
+
+	// Explicit package memoryLimit (bare MiB, M, G, GiB) overrides auto and bounds serverBudgetsMB.
+	for _, tc := range []struct {
+		raw  string
+		want int
+	}{
+		{"16384", 16384},
+		{"16384M", 16384},
+		{"16384MiB", 16384},
+		{"16G", 16384},
+		{"16GiB", 16384},
+		{"auto", 24576},
+	} {
+		c := autoServers(withVolumes(t, 100), withVolumes(t, 50))
+		c.Volume.MemoryLimit = tc.raw
+		if err := validateLayout(c); err != nil {
+			t.Fatalf("%s: validateLayout: %v", tc.raw, err)
+		}
+		got, err := packageMemoryLimitMB(c)
+		if err != nil || got != tc.want {
+			t.Fatalf("%s: packageMemoryLimitMB = %d, %v; want %d", tc.raw, got, err, tc.want)
+		}
+		budgets, err := serverBudgetsMB(c)
+		if err != nil {
+			t.Fatalf("%s: serverBudgetsMB: %v", tc.raw, err)
+		}
+		if sum := budgets[0].GoMB + budgets[1].GoMB + pageCacheMB(tc.want); sum > tc.want {
+			t.Fatalf("%s: budgets %v + pageCache exceed %d", tc.raw, goMB(budgets), tc.want)
+		}
+	}
+
+	// Invalid or oversized memoryLimit values fail closed.
+	for _, bad := range []string{"0", "-512", "128", "bogus"} {
+		c := autoServers("/volume1/a")
+		c.Volume.MemoryLimit = bad
+		if err := validateLayout(c); err == nil {
+			t.Fatalf("expected validateLayout to reject %q", bad)
+		}
+	}
+	oversized := autoServers("/volume1/a")
+	oversized.Volume.MemoryLimit = "40G"
+	if err := validateLayout(oversized); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := packageMemoryLimitMB(oversized); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected packageMemoryLimitMB to reject limit > installed RAM, got %v", err)
+	}
+}
