@@ -6,7 +6,7 @@ CROSS_MAKEFILE="$ROOT/cross/seaweedfs/Makefile"
 DIGESTS="$ROOT/cross/seaweedfs/digests"
 
 expected_version=4.57-appmana.1
-expected_commit=d6111198b897723cc4fa311a1e1de7aa1fb7e91b
+expected_commit=51eb5ea94141e62187b0b41c22d01ae57dab5c22
 expected_go_fuse_commit=7114a9ea6aeb9e6360aa05333f531be36bf36248
 
 value() {
